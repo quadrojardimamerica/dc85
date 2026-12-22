@@ -1,0 +1,437 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DC-85 — Análise de Risco</title>
+<meta name="theme-color" content="#0d7a5f">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="assets/pwa/icone-192.png">
+<script src="assets/pdf-lib.min.js"></script>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#eef2f0;color:#14201b;font-size:19px;line-height:1.45}
+header{background:#0d7a5f;color:#fff;padding:16px;text-align:center}
+header h1{margin:0;font-size:26px}
+header p{margin:4px 0 0;font-size:17px;opacity:.92}
+main{max-width:980px;margin:0 auto;padding:16px}
+.card{background:#fff;border-radius:16px;padding:18px;margin:0 0 16px;box-shadow:0 2px 10px rgba(0,0,0,.08)}
+label{display:block;font-weight:700;margin:14px 0 6px;font-size:20px}
+input[type=email],input[type=password],.biglist input,.biglist textarea{
+  width:100%;font-size:21px;padding:14px;border:2px solid #9db8ae;border-radius:12px;background:#fff;color:#14201b}
+.biglist textarea{min-height:96px;resize:vertical}
+button{font-size:21px;font-weight:700;border:0;border-radius:14px;padding:16px 18px;cursor:pointer;width:100%;margin:8px 0}
+.btn-main{background:#0d7a5f;color:#fff}
+.btn-wa{background:#128c4a;color:#fff}
+.btn-sec{background:#fff;color:#0d5c48;border:2px solid #0d7a5f}
+.btn-link{background:none;color:#0d5c48;text-decoration:underline;font-size:19px;padding:8px}
+button:disabled{opacity:.55}
+.grid{display:grid;grid-template-columns:1fr;gap:4px}
+@media(min-width:640px){.grid{grid-template-columns:1fr 1fr;gap:4px 14px}}
+#status{font-size:18px;padding:12px 14px;border-radius:12px;background:#e6f4ee;margin:0 0 16px}
+#status.erro{background:#fdecea}
+#folha-wrap{position:relative;width:100%;background:#fff;border:1px solid #c9d6d0;border-radius:8px;overflow:hidden}
+#folha-wrap img{display:block;width:100%;height:auto}
+.campo-folha{position:absolute;border:1px solid transparent;background:rgba(255,255,220,.35);
+  font-size:13px;padding:1px 3px;color:#000;resize:none;font-family:inherit}
+.campo-folha:focus{border-color:#0d7a5f;background:#fffef2;outline:none}
+.aviso{font-size:18px;background:#fff8e1;border:2px solid #e3b505;border-radius:12px;padding:14px;margin:12px 0;display:none}
+h2{font-size:23px;margin:6px 0 4px}
+.muted{color:#4b5d55;font-size:17px}
+#login-view{max-width:520px;margin:24px auto}
+.hidden{display:none!important}
+.toprow{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+.toprow button{width:auto;margin:0;padding:10px 16px;font-size:18px}
+</style>
+</head>
+<body>
+<header>
+  <h1>DC-85 — Análise de Risco</h1>
+  <p>Análise de Risco em Serviços no Salão do Reino</p>
+</header>
+<main>
+  <section id="login-view" class="card hidden">
+    <h2>Entrar</h2>
+    <p class="muted">Use o mesmo e-mail e senha do aplicativo de territórios.</p>
+    <form id="login-form">
+      <label for="login-email">E-mail</label>
+      <input type="email" id="login-email" autocomplete="username" inputmode="email">
+      <label for="login-password">Senha</label>
+      <input type="password" id="login-password" autocomplete="current-password">
+      <button type="submit" class="btn-main" id="login-btn">Entrar</button>
+    </form>
+    <button type="button" class="btn-link" id="forgot-btn">Esqueci minha senha</button>
+    <p id="auth-msg" class="muted" role="status"></p>
+  </section>
+
+  <section id="app-view" class="hidden">
+    <div class="toprow">
+      <p class="muted" id="quem" style="margin:0"></p>
+      <button type="button" class="btn-sec" id="logout-btn">Sair</button>
+    </div>
+    <p id="status" role="status">Carregando…</p>
+
+    <div class="card">
+      <h2>Enviar e imprimir</h2>
+      <div class="grid">
+        <button type="button" class="btn-wa" id="wa-preenchida">Enviar pelo WhatsApp (preenchida)</button>
+        <button type="button" class="btn-wa" id="wa-branco">Enviar pelo WhatsApp (em branco)</button>
+        <button type="button" class="btn-main" id="baixar">Baixar PDF preenchido</button>
+        <button type="button" class="btn-sec" id="imprimir">Imprimir</button>
+      </div>
+      <div class="aviso" id="share-aviso"></div>
+      <p class="muted">Enviar em branco não apaga nada do que estiver preenchido aqui.</p>
+    </div>
+
+    <div class="card">
+      <h2>Documento oficial</h2>
+      <p class="muted">Toque num campo da folha para escrever nele, ou use a lista em letra grande logo abaixo. Salva sozinho.</p>
+      <div id="folha-wrap">
+        <img src="assets/folha.png" alt="Folha oficial DC-85 — Análise de Risco em Serviços no Salão do Reino">
+      </div>
+    </div>
+
+    <div class="card biglist">
+      <h2>Preencher em letra grande</h2>
+      <div id="lista"></div>
+    </div>
+  </section>
+</main>
+
+<script>
+"use strict";
+/* DC-85 com link e senha (GitHub Pages + Supabase).
+   Mesmo projeto Supabase dos territórios, tabela própria
+   dc85_estado com RLS: só o e-mail autorizado lê e grava.
+   A chave anon é pública por desenho — quem protege é o
+   login + RLS. O documento oficial nunca é alterado: só os
+   campos dele são preenchidos. */
+var SUPABASE_URL="https://cuppttijpdagjuiunrkv.supabase.co";
+var SUPABASE_ANON_KEY="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImN1cHB0dGlqcGRhZ2p1aXVucmt2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTc2OTYwMDYsImV4cCI6MjExMzI3MjAwNn0.2JHjRg0BRxAYlGWuendNodNxOZL6ma5D_S7geSTAVrk";
+var EMAIL_AUTORIZADO="apctccjdr@gmail.com";
+var AUTH_KEY="dc85-auth-v1", LOCAL_KEY="dc85-dados-v1";
+var PAGE_W=841.9, PAGE_H=595.2;
+
+var FIELDS=[
+ ["900_1_Text_SanSerif","Descrição do serviço",[188.515,483.585,502.606,502.008],0],
+ ["900_2_Text_SanSerif","Local do serviço",[188.515,453.212,502.606,471.635],0],
+ ["900_3_Text_SanSerif","Data programada para o início",[188.515,422.838,502.606,441.261],0],
+ ["900_4_Text_SanSerif","Número(s) de emergência",[188.515,392.365,502.606,410.788],0],
+ ["900_5_Text_MultiLine_SanSerif","Linha 1 — Etapas do serviço",[37.145,294.473,291.685,340.083],1],
+ ["900_6_Text_MultiLine_SanSerif","Linha 1 — Riscos",[293.378,294.473,547.917,340.083],1],
+ ["900_7_Text_MultiLine_SanSerif","Linha 1 — Medidas de controle",[550.207,294.473,804.747,340.083],1],
+ ["900_8_Text_MultiLine_SanSerif","Linha 2 — Etapas do serviço",[37.145,247.17,291.685,292.78],1],
+ ["900_9_Text_MultiLine_SanSerif","Linha 2 — Riscos",[293.378,247.17,547.917,292.78],1],
+ ["900_10_Text_MultiLine_SanSerif","Linha 2 — Medidas de controle",[550.207,247.17,804.747,292.78],1],
+ ["900_11_Text_MultiLine_SanSerif","Linha 3 — Etapas do serviço",[37.145,199.668,291.685,245.278],1],
+ ["900_12_Text_MultiLine_SanSerif","Linha 3 — Riscos",[293.378,199.668,547.917,245.278],1],
+ ["900_13_Text_MultiLine_SanSerif","Linha 3 — Medidas de controle",[550.207,199.668,804.747,245.278],1],
+ ["900_14_Text_MultiLine_SanSerif","Linha 4 — Etapas do serviço",[37.145,152.465,291.685,198.075],1],
+ ["900_15_Text_MultiLine_SanSerif","Linha 4 — Riscos",[293.378,152.465,547.917,198.075],1],
+ ["900_16_Text_MultiLine_SanSerif","Linha 4 — Medidas de controle",[550.207,152.465,804.747,198.075],1],
+ ["900_17_Text_MultiLine_SanSerif","Linha 5 — Etapas do serviço",[37.145,104.863,291.685,150.473],1],
+ ["900_18_Text_MultiLine_SanSerif","Linha 5 — Riscos",[293.378,104.863,547.917,150.473],1],
+ ["900_19_Text_MultiLine_SanSerif","Linha 5 — Medidas de controle",[550.207,104.863,804.747,150.473],1],
+ ["900_20_Text_SanSerif","Preparado por",[37.942,67.32,289.693,85.743],0],
+ ["900_21_Text_SanSerif","Data (preparado)",[295.668,67.32,417.56,85.743],0],
+ ["900_22_Text_SanSerif","Revisado por",[437.278,67.32,544.332,85.743],0],
+ ["900_23_Text_SanSerif","Data (revisado)",[553.295,67.32,675.485,85.743],0]
+];
+
+var valores={};
+var session=null;
+var saveTimer=null, pendente=false;
+
+function $(s){return document.querySelector(s)}
+function setStatus(txt,erro){var el=$("#status");el.textContent=txt;el.className=erro?"erro":""}
+function setAuthMsg(txt){$("#auth-msg").textContent=txt||""}
+
+function sbRequest(path,opts){
+  opts=opts||{};
+  var headers={"apikey":SUPABASE_ANON_KEY,
+    "Authorization":"Bearer "+(opts.token||SUPABASE_ANON_KEY)};
+  if(opts.body!=null)headers["Content-Type"]="application/json";
+  if(opts.prefer)headers["Prefer"]=opts.prefer;
+  return fetch(SUPABASE_URL+path,{method:opts.method||"GET",headers:headers,
+      body:opts.body!=null?JSON.stringify(opts.body):undefined})
+    .then(function(res){return res.text().then(function(text){
+      var body=null;try{body=text?JSON.parse(text):null}catch(e){body=text}
+      if(!res.ok)throw {status:res.status,body:body};
+      return body})});
+}
+function storeSession(data,email){
+  session={access_token:data.access_token,refresh_token:data.refresh_token||"",
+    expires_at:Date.now()+((data.expires_in||3600)*1000),
+    email:(data.user&&data.user.email)||email||""};
+  try{localStorage.setItem(AUTH_KEY,JSON.stringify(session))}catch(e){}
+}
+function loadSession(){
+  try{var s=JSON.parse(localStorage.getItem(AUTH_KEY)||"null");
+    if(s&&s.access_token){session=s;return true}}catch(e){}
+  return false;
+}
+function clearSession(){session=null;try{localStorage.removeItem(AUTH_KEY)}catch(e){}}
+function refreshSession(){
+  if(!session||!session.refresh_token)return Promise.reject({authExpired:true});
+  var email=session.email;
+  return sbRequest("/auth/v1/token?grant_type=refresh_token",
+      {method:"POST",body:{refresh_token:session.refresh_token}})
+    .then(function(data){storeSession(data,email);return session})
+    .catch(function(err){if(err&&err.status)throw {authExpired:true};throw err});
+}
+function ensureFresh(){
+  if(!session)return Promise.reject({authExpired:true});
+  if(session.expires_at-Date.now()>60000)return Promise.resolve(session);
+  return refreshSession();
+}
+function sbAuthed(path,opts){
+  opts=opts||{};
+  return ensureFresh().then(function(){
+    opts.token=session.access_token;
+    return sbRequest(path,opts).catch(function(err){
+      if(err&&err.status===401)
+        return refreshSession().then(function(){
+          opts.token=session.access_token;return sbRequest(path,opts)});
+      throw err});
+  });
+}
+
+function saveLocal(){try{localStorage.setItem(LOCAL_KEY,JSON.stringify(valores))}catch(e){}}
+function loadLocal(){
+  try{var v=JSON.parse(localStorage.getItem(LOCAL_KEY)||"null");
+    if(v&&typeof v==="object")valores=v}catch(e){}
+}
+function aplicarValores(){
+  FIELDS.forEach(function(f){
+    var v=valores[f[0]]||"";
+    document.querySelectorAll('[data-campo="'+f[0]+'"]').forEach(function(el){
+      if(el.value!==v)el.value=v});
+  });
+}
+function carregarDoServidor(){
+  return sbAuthed("/rest/v1/dc85_estado?id=eq.dc85&select=dados,atualizado_em")
+    .then(function(rows){
+      if(rows&&rows[0]&&rows[0].dados){
+        valores=rows[0].dados;saveLocal();aplicarValores();
+        setStatus("Sincronizado ✓ — os dados são os mesmos nos seus aparelhos.");
+      }else{
+        setStatus("Documento em branco. Comece a preencher — salva sozinho.");
+      }
+    })
+    .catch(function(err){
+      if(err&&err.authExpired){showLogin("Sua entrada venceu. Entre de novo — nada foi apagado.");return}
+      setStatus("Não consegui falar com o servidor agora. O que você escrever fica salvo neste aparelho e sincroniza quando der.",true);
+    });
+}
+function salvarNoServidor(){
+  if(!session)return;
+  pendente=true;
+  sbAuthed("/rest/v1/dc85_estado",{method:"POST",
+      prefer:"resolution=merge-duplicates,return=minimal",
+      body:{id:"dc85",dados:valores,atualizado_em:new Date().toISOString(),
+            atualizado_por:session.email}})
+    .then(function(){pendente=false;setStatus("Salvo e sincronizado ✓")})
+    .catch(function(err){
+      pendente=false;
+      if(err&&err.authExpired){showLogin("Sua entrada venceu. Entre de novo — nada foi apagado.");return}
+      setStatus("Salvo neste aparelho. Não consegui sincronizar agora — tento de novo na próxima alteração.",true);
+    });
+}
+function mudou(nome,valor){
+  valores[nome]=valor;saveLocal();
+  document.querySelectorAll('[data-campo="'+nome+'"]').forEach(function(el){
+    if(el.value!==valor)el.value=valor});
+  setStatus("Salvando…");
+  if(saveTimer)clearTimeout(saveTimer);
+  saveTimer=setTimeout(salvarNoServidor,800);
+}
+
+function montarCampos(){
+  var wrap=$("#folha-wrap"), lista=$("#lista");
+  FIELDS.forEach(function(f){
+    var nome=f[0],rotulo=f[1],r=f[2],multi=f[3];
+    var el=document.createElement(multi?"textarea":"input");
+    el.className="campo-folha";el.dataset.campo=nome;
+    el.setAttribute("aria-label",rotulo);
+    el.style.left=(r[0]/PAGE_W*100)+"%";
+    el.style.top=((PAGE_H-r[3])/PAGE_H*100)+"%";
+    el.style.width=((r[2]-r[0])/PAGE_W*100)+"%";
+    el.style.height=((r[3]-r[1])/PAGE_H*100)+"%";
+    el.addEventListener("input",function(){mudou(nome,el.value)});
+    wrap.appendChild(el);
+
+    var lab=document.createElement("label");
+    lab.textContent=rotulo;lab.htmlFor="lista-"+nome;
+    var big=document.createElement(multi?"textarea":"input");
+    big.id="lista-"+nome;big.dataset.campo=nome;
+    big.addEventListener("input",function(){mudou(nome,big.value)});
+    lista.appendChild(lab);lista.appendChild(big);
+  });
+}
+
+var pdfOriginal=null;
+function baixarOriginal(){
+  if(pdfOriginal)return Promise.resolve(pdfOriginal);
+  return fetch("assets/DC-85_T.pdf").then(function(r){
+    if(!r.ok)throw new Error("pdf");
+    return r.arrayBuffer()}).then(function(b){pdfOriginal=b;return b});
+}
+function quebrarLinhas(texto,font,size,maxW){
+  var linhas=[];
+  texto.split(/\n/).forEach(function(par){
+    var atual="";
+    par.split(/\s+/).filter(Boolean).forEach(function(palavra){
+      var tent=atual?atual+" "+palavra:palavra;
+      if(font.widthOfTextAtSize(tent,size)<=maxW||!atual)atual=tent;
+      else{linhas.push(atual);atual=palavra}
+    });
+    linhas.push(atual);
+  });
+  return linhas;
+}
+/* Os campos do PDF oficial não estão registrados no AcroForm
+   (Fields vazio), então o preenchimento escreve o texto nas
+   posições exatas dos campos sobre o documento original —
+   nada do formulário é redesenhado nem alterado. */
+function gerarPdfPreenchido(){
+  return baixarOriginal().then(function(bytes){
+    return PDFLib.PDFDocument.load(bytes.slice(0));
+  }).then(function(doc){
+    return doc.embedFont(PDFLib.StandardFonts.Helvetica).then(function(font){
+      var page=doc.getPages()[0];
+      try{page.node.delete(PDFLib.PDFName.of("Annots"))}catch(e){}
+      FIELDS.forEach(function(f){
+        var v=(valores[f[0]]||"").trim();
+        if(!v)return;
+        var r=f[2],multi=f[3],size=11,lh=13.5;
+        var linhas=quebrarLinhas(v,font,size,(r[2]-r[0])-8);
+        var maxLinhas=Math.max(1,Math.floor((r[3]-r[1]-4)/lh));
+        linhas=linhas.slice(0,multi?maxLinhas:1);
+        linhas.forEach(function(linha,i){
+          page.drawText(linha,{x:r[0]+4,y:r[3]-size-3-i*lh,size:size,
+            font:font,color:PDFLib.rgb(0,0,0)});
+        });
+      });
+      return doc.save();
+    });
+  });
+}
+function baixarArquivo(bytes,nome){
+  var blob=new Blob([bytes],{type:"application/pdf"});
+  var a=document.createElement("a");
+  a.href=URL.createObjectURL(blob);a.download=nome;
+  document.body.appendChild(a);a.click();a.remove();
+  setTimeout(function(){URL.revokeObjectURL(a.href)},4000);
+}
+function mostrarInstrucao(nome){
+  var el=$("#share-aviso");
+  el.style.display="block";
+  el.innerHTML="<strong>Neste aparelho não deu para anexar direto, então baixei o PDF para você.</strong>"+
+    " Para enviar pelo WhatsApp:<br>1. Abra o WhatsApp e entre na conversa da pessoa ou do grupo."+
+    "<br>2. Toque no clipe de papel, ao lado de onde se escreve."+
+    "<br>3. Escolha “Documento” e selecione o arquivo <strong>"+nome+"</strong> que foi baixado."+
+    "<br>4. Toque em enviar. Pronto!";
+}
+function enviarWhatsApp(bytes,nome){
+  var file=new File([bytes],nome,{type:"application/pdf"});
+  if(navigator.canShare&&navigator.canShare({files:[file]})){
+    $("#share-aviso").style.display="none";
+    return navigator.share({files:[file],title:"DC-85 — Análise de Risco"})
+      .catch(function(err){
+        if(err&&err.name==="AbortError")return;
+        baixarArquivo(bytes,nome);mostrarInstrucao(nome);
+      });
+  }
+  baixarArquivo(bytes,nome);mostrarInstrucao(nome);
+  return Promise.resolve();
+}
+
+function showLogin(msg){
+  $("#app-view").classList.add("hidden");
+  $("#login-view").classList.remove("hidden");
+  if(msg)setAuthMsg(msg);
+}
+function showApp(){
+  $("#login-view").classList.add("hidden");
+  $("#app-view").classList.remove("hidden");
+  $("#quem").textContent="Entrou como "+(session?session.email:"");
+  if(session&&session.email.toLowerCase()!==EMAIL_AUTORIZADO){
+    setStatus("Este e-mail não está autorizado neste aplicativo. Fale com o Camargo.",true);
+    return;
+  }
+  carregarDoServidor();
+}
+function friendlyAuthError(err){
+  var m=err&&err.body&&(err.body.error_description||err.body.msg||err.body.message)||"";
+  if(/invalid login credentials/i.test(m))
+    return "E-mail ou senha não conferem. Confira e tente de novo — a senha é a mesma do aplicativo de territórios.";
+  if(/email not confirmed/i.test(m))
+    return "Este e-mail ainda não foi confirmado. Abra o link que chegou no seu e-mail.";
+  return "Não consegui entrar agora. Confira a internet e tente de novo.";
+}
+function doLogin(e){
+  e.preventDefault();
+  var email=$("#login-email").value.trim().toLowerCase();
+  var password=$("#login-password").value;
+  if(!email||email.indexOf("@")<0){setAuthMsg("Escreva o seu e-mail completo.");return}
+  if(!password){setAuthMsg("Escreva a sua senha para entrar.");return}
+  var btn=$("#login-btn");btn.disabled=true;btn.textContent="Entrando…";setAuthMsg("");
+  sbRequest("/auth/v1/token?grant_type=password",
+      {method:"POST",body:{email:email,password:password}})
+    .then(function(data){storeSession(data,email);showApp()})
+    .catch(function(err){setAuthMsg(friendlyAuthError(err))})
+    .then(function(){btn.disabled=false;btn.textContent="Entrar"});
+}
+function doForgot(){
+  var email=$("#login-email").value.trim().toLowerCase();
+  if(!email||email.indexOf("@")<0){
+    setAuthMsg("Escreva o seu e-mail no campo acima e toque de novo em “Esqueci minha senha”.");return}
+  var btn=$("#forgot-btn");btn.disabled=true;btn.textContent="Enviando…";
+  var redirectTo=(location.hostname==="quadrojardimamerica.github.io")
+    ?"https://quadrojardimamerica.github.io/dc85/"
+    :location.origin+location.pathname.replace(/index\.html$/,"");
+  sbRequest("/auth/v1/recover?redirect_to="+encodeURIComponent(redirectTo),
+      {method:"POST",body:{email:email}})
+    .then(function(){setAuthMsg("Se este e-mail estiver cadastrado, enviamos um link para você criar uma senha nova. Abra o seu e-mail e toque no link.")})
+    .catch(function(err){setAuthMsg(friendlyAuthError(err))})
+    .then(function(){btn.disabled=false;btn.textContent="Esqueci minha senha"});
+}
+
+montarCampos();
+loadLocal();aplicarValores();
+$("#login-form").addEventListener("submit",doLogin);
+$("#forgot-btn").addEventListener("click",doForgot);
+$("#logout-btn").addEventListener("click",function(){
+  clearSession();showLogin("Você saiu. Até logo!")});
+$("#wa-preenchida").addEventListener("click",function(){
+  gerarPdfPreenchido().then(function(bytes){
+    enviarWhatsApp(bytes,"DC-85-Analise-de-Risco-preenchida.pdf")})
+  .catch(function(){setStatus("Não consegui gerar o PDF agora. Tente de novo.",true)});
+});
+$("#wa-branco").addEventListener("click",function(){
+  baixarOriginal().then(function(bytes){
+    enviarWhatsApp(new Uint8Array(bytes),"DC-85-Analise-de-Risco-em-branco.pdf")})
+  .catch(function(){setStatus("Não consegui pegar o documento agora. Tente de novo.",true)});
+});
+$("#baixar").addEventListener("click",function(){
+  gerarPdfPreenchido().then(function(bytes){
+    baixarArquivo(bytes,"DC-85-Analise-de-Risco-preenchida.pdf")})
+  .catch(function(){setStatus("Não consegui gerar o PDF agora. Tente de novo.",true)});
+});
+$("#imprimir").addEventListener("click",function(){
+  gerarPdfPreenchido().then(function(bytes){
+    var url=URL.createObjectURL(new Blob([bytes],{type:"application/pdf"}));
+    window.open(url,"_blank");
+    setTimeout(function(){URL.revokeObjectURL(url)},60000);
+  }).catch(function(){setStatus("Não consegui gerar o PDF agora. Tente de novo.",true)});
+});
+document.addEventListener("visibilitychange",function(){
+  if(!document.hidden&&session&&!pendente&&
+     session.email.toLowerCase()===EMAIL_AUTORIZADO)carregarDoServidor();
+});
+if(loadSession())showApp();else showLogin("");
+if("serviceWorker" in navigator)
+  navigator.serviceWorker.register("sw.js").catch(function(){});
+</script>
+</body>
+</html>
