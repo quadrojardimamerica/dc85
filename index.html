@@ -42,6 +42,10 @@ h2{font-size:23px;margin:6px 0 4px}
 .hidden{display:none!important}
 .toprow{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
 .toprow button{width:auto;margin:0;padding:10px 16px;font-size:18px}
+.btn-apagar{background:#fff;color:#b3261e;border:2px solid #b3261e}
+.guardada{border:2px solid #c9d6d0;border-radius:12px;padding:14px;margin:10px 0}
+.guardada h3{margin:0 0 2px;font-size:20px}
+.guardada p{margin:0 0 6px}
 </style>
 </head>
 <body>
@@ -81,6 +85,19 @@ h2{font-size:23px;margin:6px 0 4px}
       </div>
       <div class="aviso" id="share-aviso"></div>
       <p class="muted">Enviar em branco não apaga nada do que estiver preenchido aqui.</p>
+    </div>
+
+    <div class="card">
+      <h2>Guardar esta análise</h2>
+      <p class="muted">Guarda uma cópia do preenchimento de agora, para abrir ou enviar depois. O formulário continua como está.</p>
+      <button type="button" class="btn-main" id="guardar">Guardar esta análise</button>
+      <button type="button" class="btn-sec" id="ver-guardadas" aria-expanded="false">Análises guardadas</button>
+      <div id="area-guardadas" class="hidden">
+        <label for="busca-guardadas">Procurar nas guardadas</label>
+        <input type="search" id="busca-guardadas" placeholder="Data, responsável, quem preencheu ou descrição"
+          style="width:100%;font-size:21px;padding:14px;border:2px solid #9db8ae;border-radius:12px;background:#fff;color:#14201b">
+        <div id="lista-guardadas"></div>
+      </div>
     </div>
 
     <div class="card">
@@ -212,7 +229,7 @@ function carregarDoServidor(){
   return sbAuthed("/rest/v1/dc85_estado?id=eq.dc85&select=dados,atualizado_em")
     .then(function(rows){
       if(rows&&rows[0]&&rows[0].dados){
-        valores=rows[0].dados;saveLocal();aplicarValores();
+        valores=rows[0].dados;saveLocal();aplicarValores();renderGuardadas();
         setStatus("Sincronizado ✓ — os dados são os mesmos nos seus aparelhos.");
       }else{
         setStatus("Documento em branco. Comece a preencher — salva sozinho.");
@@ -244,6 +261,149 @@ function mudou(nome,valor){
   setStatus("Salvando…");
   if(saveTimer)clearTimeout(saveTimer);
   saveTimer=setTimeout(salvarNoServidor,800);
+}
+
+/* Análises guardadas: cópias do preenchimento, na mesma linha
+   da tabela dc85_estado, numa chave separada dos 23 campos
+   ("__guardadas__"). O estado atual e o login não mudam, e
+   versões antigas do aplicativo preservam a chave ao salvar. */
+var CHAVE_GUARDADAS="__guardadas__";
+function guardadas(){
+  var g=valores[CHAVE_GUARDADAS];
+  return Array.isArray(g)?g:[];
+}
+function copiaCampos(origem){
+  var copia={};
+  FIELDS.forEach(function(f){copia[f[0]]=(origem&&origem[f[0]])||""});
+  return copia;
+}
+function camposPreenchidos(origem){
+  return FIELDS.some(function(f){return ((origem&&origem[f[0]])||"").trim()!==""});
+}
+function camposIguais(a,b){
+  return FIELDS.every(function(f){
+    return ((a&&a[f[0]])||"")===((b&&b[f[0]])||"")});
+}
+function dataHoje(){
+  var d=new Date();
+  function dois(n){return (n<10?"0":"")+n}
+  return dois(d.getDate())+"/"+dois(d.getMonth()+1)+"/"+d.getFullYear();
+}
+function formatarGuardadaEm(iso){
+  var d=new Date(iso);
+  if(isNaN(d.getTime()))return "";
+  function dois(n){return (n<10?"0":"")+n}
+  return dois(d.getDate())+"/"+dois(d.getMonth()+1)+"/"+d.getFullYear()+
+    " às "+dois(d.getHours())+":"+dois(d.getMinutes());
+}
+function nomeAutomatico(campos){
+  var descricao=(campos["900_1_Text_SanSerif"]||"").trim()||"Análise sem descrição";
+  var data=(campos["900_3_Text_SanSerif"]||"").trim()||dataHoje();
+  return descricao+" — "+data;
+}
+function guardarAnalise(){
+  var campos=copiaCampos(valores);
+  if(!camposPreenchidos(campos)){
+    alert("O formulário está em branco. Preencha a análise antes de guardar.");
+    return;
+  }
+  var lista=guardadas().slice();
+  var item={id:"g"+Date.now().toString(36)+Math.random().toString(36).slice(2,7),
+    nome:nomeAutomatico(campos),guardada_em:new Date().toISOString(),campos:campos};
+  lista.unshift(item);
+  valores[CHAVE_GUARDADAS]=lista;
+  saveLocal();renderGuardadas();salvarNoServidor();
+  setStatus("Análise guardada ✓ — "+item.nome);
+}
+function abrirGuardada(item){
+  if(camposPreenchidos(valores)&&!camposIguais(valores,item.campos)){
+    var jaGuardada=guardadas().some(function(g){return camposIguais(valores,g.campos)});
+    if(!jaGuardada&&!confirm("O preenchimento de agora ainda não foi guardado e vai ser trocado pelo da análise guardada.\n\nToque em Cancelar e guarde o de agora primeiro, ou em OK para abrir a guardada mesmo assim."))
+      return;
+  }
+  var lista=guardadas();
+  valores=copiaCampos(item.campos);
+  valores[CHAVE_GUARDADAS]=lista;
+  saveLocal();aplicarValores();renderGuardadas();salvarNoServidor();
+  setStatus("Análise aberta ✓ — "+item.nome);
+  window.scrollTo({top:0,behavior:"smooth"});
+}
+function apagarGuardada(item){
+  if(!confirm("Apagar a análise guardada “"+item.nome+"”?\n\nIsso apaga só a cópia guardada. O formulário de agora não muda."))
+    return;
+  valores[CHAVE_GUARDADAS]=guardadas().filter(function(g){return g.id!==item.id});
+  saveLocal();renderGuardadas();salvarNoServidor();
+  setStatus("Análise guardada apagada.");
+}
+function enviarGuardadaWhatsApp(item){
+  gerarPdfPreenchido(item.campos).then(function(bytes){
+    var nomeArquivo="DC-85-"+item.nome.replace(/[^\p{L}\p{N}]+/gu,"-")
+      .replace(/^-+|-+$/g,"").slice(0,80)+".pdf";
+    enviarWhatsApp(bytes,nomeArquivo);
+  }).catch(function(){setStatus("Não consegui gerar o PDF agora. Tente de novo.",true)});
+}
+function semAcento(txt){
+  return (txt||"").toString().toLowerCase()
+    .normalize("NFD").replace(/[\u0300-\u036f]/g,"");
+}
+function guardadaCombina(item,termo){
+  if(!termo)return true;
+  var c=item.campos||{};
+  var texto=[item.nome,formatarGuardadaEm(item.guardada_em),
+    c["900_1_Text_SanSerif"],c["900_3_Text_SanSerif"],
+    c["900_20_Text_SanSerif"],c["900_21_Text_SanSerif"],
+    c["900_22_Text_SanSerif"],c["900_23_Text_SanSerif"]].join(" ");
+  return semAcento(texto).indexOf(semAcento(termo))>=0;
+}
+function renderGuardadas(){
+  var lista=guardadas();
+  var btn=$("#ver-guardadas");
+  if(btn)btn.textContent="Análises guardadas"+(lista.length?" ("+lista.length+")":"");
+  var caixa=$("#lista-guardadas");
+  if(!caixa)return;
+  caixa.innerHTML="";
+  if(!lista.length){
+    var vazio=document.createElement("p");
+    vazio.className="muted";
+    vazio.textContent="Nenhuma análise guardada ainda. Preencha o formulário e toque em “Guardar esta análise”.";
+    caixa.appendChild(vazio);return;
+  }
+  var termo=($("#busca-guardadas")||{}).value||"";
+  var visiveis=lista.filter(function(item){return guardadaCombina(item,termo.trim())});
+  if(!visiveis.length){
+    var nada=document.createElement("p");
+    nada.className="muted";
+    nada.textContent="Nenhuma análise guardada combina com essa busca.";
+    caixa.appendChild(nada);return;
+  }
+  visiveis.forEach(function(item){
+    var div=document.createElement("div");div.className="guardada";
+    var titulo=document.createElement("h3");titulo.textContent=item.nome;
+    div.appendChild(titulo);
+    var c=item.campos||{};
+    var detalhes=[];
+    if(item.guardada_em)detalhes.push("Guardada em "+formatarGuardadaEm(item.guardada_em));
+    if((c["900_20_Text_SanSerif"]||"").trim())
+      detalhes.push("Preparado por "+c["900_20_Text_SanSerif"].trim());
+    if((c["900_22_Text_SanSerif"]||"").trim())
+      detalhes.push("Revisado por "+c["900_22_Text_SanSerif"].trim());
+    if(detalhes.length){
+      var p=document.createElement("p");p.className="muted";
+      p.textContent=detalhes.join(" · ");div.appendChild(p);
+    }
+    var botoes=document.createElement("div");botoes.className="grid";
+    function botao(texto,classe,acao){
+      var b=document.createElement("button");
+      b.type="button";b.className=classe;b.textContent=texto;
+      b.addEventListener("click",function(){acao(item)});
+      botoes.appendChild(b);
+    }
+    botao("Abrir","btn-main",abrirGuardada);
+    botao("Enviar pelo WhatsApp","btn-wa",enviarGuardadaWhatsApp);
+    botao("Apagar","btn-apagar",apagarGuardada);
+    div.appendChild(botoes);
+    caixa.appendChild(div);
+  });
 }
 
 function montarCampos(){
@@ -293,7 +453,8 @@ function quebrarLinhas(texto,font,size,maxW){
    (Fields vazio), então o preenchimento escreve o texto nas
    posições exatas dos campos sobre o documento original —
    nada do formulário é redesenhado nem alterado. */
-function gerarPdfPreenchido(){
+function gerarPdfPreenchido(origem){
+  var fonte=origem||valores;
   return baixarOriginal().then(function(bytes){
     return PDFLib.PDFDocument.load(bytes.slice(0));
   }).then(function(doc){
@@ -301,7 +462,7 @@ function gerarPdfPreenchido(){
       var page=doc.getPages()[0];
       try{page.node.delete(PDFLib.PDFName.of("Annots"))}catch(e){}
       FIELDS.forEach(function(f){
-        var v=(valores[f[0]]||"").trim();
+        var v=(fonte[f[0]]||"").trim();
         if(!v)return;
         var r=f[2],multi=f[3],size=11,lh=13.5;
         var linhas=quebrarLinhas(v,font,size,(r[2]-r[0])-8);
@@ -398,7 +559,16 @@ function doForgot(){
 }
 
 montarCampos();
-loadLocal();aplicarValores();
+loadLocal();aplicarValores();renderGuardadas();
+$("#guardar").addEventListener("click",guardarAnalise);
+$("#ver-guardadas").addEventListener("click",function(){
+  var area=$("#area-guardadas");
+  var abrir=area.classList.contains("hidden");
+  area.classList.toggle("hidden",!abrir);
+  this.setAttribute("aria-expanded",abrir?"true":"false");
+  if(abrir)renderGuardadas();
+});
+$("#busca-guardadas").addEventListener("input",renderGuardadas);
 $("#login-form").addEventListener("submit",doLogin);
 $("#forgot-btn").addEventListener("click",doForgot);
 $("#logout-btn").addEventListener("click",function(){

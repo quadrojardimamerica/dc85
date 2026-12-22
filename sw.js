@@ -1,7 +1,7 @@
 /* DC-85 — aplicativo instalável. Guarda a tela, a folha e o
    documento oficial neste aparelho. Nunca guarda nem intercepta
    as chamadas ao Supabase (login e dados). */
-var CACHE = "dc85-app-v1";
+var CACHE = "dc85-app-v2";
 var CORE = [
   "./",
   "./index.html",
